@@ -4,10 +4,7 @@ export function firstNameOf(name: string): string {
   return clean.split(' ')[0] ?? '';
 }
 
-/**
- * People are matched by first name, ignoring case and accents.
- * "Jake Miller", "jake" and "Jake" all share the key "jake".
- */
+/** People are matched by first name, ignoring case and accents. */
 export function normalizeNameKey(name: string): string {
   return firstNameOf(name)
     .normalize('NFKD')

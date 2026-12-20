@@ -1,16 +1,11 @@
 'use client';
 
+import { Bell, BellOff, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { BellIcon, BellOffIcon, Spinner } from './icons';
+import { btnSecondary } from './ui';
 
-type ToggleState =
-  | 'loading'
-  | 'unsupported'
-  | 'unconfigured'
-  | 'off'
-  | 'on'
-  | 'pending';
+type ToggleState = 'loading' | 'unsupported' | 'unconfigured' | 'off' | 'on' | 'pending';
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 
@@ -21,14 +16,6 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(new ArrayBuffer(raw.length));
   for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
   return bytes;
-}
-
-function localTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
 }
 
 async function getActiveRegistration(): Promise<ServiceWorkerRegistration> {
@@ -52,30 +39,20 @@ export function PushToggle() {
   useEffect(() => {
     if (!VAPID_PUBLIC_KEY) return;
     let cancelled = false;
-
     async function init() {
-      if (
-        !('serviceWorker' in navigator) ||
-        !('PushManager' in window) ||
-        !('Notification' in window)
-      ) {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
         if (!cancelled) setState('unsupported');
         return;
       }
-
       try {
         const registration = await navigator.serviceWorker.getRegistration();
-        const subscription = registration
-          ? await registration.pushManager.getSubscription()
-          : null;
+        const subscription = registration ? await registration.pushManager.getSubscription() : null;
         if (!cancelled) setState(subscription ? 'on' : 'off');
       } catch {
         if (!cancelled) setState('unsupported');
       }
     }
-
     void init();
-
     return () => {
       cancelled = true;
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -85,71 +62,52 @@ export function PushToggle() {
   async function enable() {
     setState('pending');
     setMessage(null);
-
     try {
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
         setState('off');
         showMessage(
           permission === 'denied'
-            ? 'Notifications are blocked. Allow them for this site in your browser settings.'
-            : 'Reminders need your permission to turn on.',
+            ? 'Notifications are blocked. Allow them for this site in browser settings.'
+            : 'Notifications need your permission to turn on.',
         );
         return;
       }
-
       const registration = await getActiveRegistration();
       const existing = await registration.pushManager.getSubscription();
       if (existing) await existing.unsubscribe();
-
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       });
-
       const response = await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           subscription: subscription.toJSON(),
-          timezone: localTimeZone(),
+          deviceLabel: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Phone' : 'Computer',
         }),
       });
-
       if (!response.ok) {
         await subscription.unsubscribe().catch(() => {});
         setState('off');
-        showMessage('Could not turn on reminders. Please try again.');
+        showMessage('Could not turn on notifications. Please try again.');
         return;
       }
-
       setState('on');
-
-      const testResponse = await fetch('/api/push/test', {
-        method: 'POST',
-      }).catch(() => null);
-
-      showMessage(
-        testResponse && testResponse.ok
-          ? 'Reminders are on. You will get a daily nudge at 9:00 when a follow-up is due.'
-          : 'Reminders are on, but the test notification failed. Check the server push keys.',
-      );
+      showMessage('Notifications are on for this device.');
     } catch {
       setState('off');
-      showMessage('Could not turn on reminders in this browser.');
+      showMessage('Could not turn on notifications in this browser.');
     }
   }
 
   async function disable() {
     setState('pending');
     setMessage(null);
-
     try {
       const registration = await navigator.serviceWorker.getRegistration();
-      const subscription = registration
-        ? await registration.pushManager.getSubscription()
-        : null;
-
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
       if (subscription) {
         await fetch('/api/push/subscribe', {
           method: 'DELETE',
@@ -158,28 +116,22 @@ export function PushToggle() {
         }).catch(() => {});
         await subscription.unsubscribe().catch(() => {});
       }
-
       setState('off');
-      showMessage('Reminders are off.');
+      showMessage('Notifications are off for this device.');
     } catch {
       setState('on');
-      showMessage('Could not turn off reminders. Please try again.');
+      showMessage('Could not turn off notifications. Please try again.');
     }
   }
 
-  if (state === 'unsupported') return null;
-
+  if (state === 'unsupported') {
+    return <p className="text-sm text-muted">This browser does not support web notifications.</p>;
+  }
   if (state === 'unconfigured') {
     return (
-      <button
-        type="button"
-        disabled
-        aria-label="Push reminders are not set up on this server"
-        title="Push reminders need VAPID keys on the server"
-        className="inline-flex items-center justify-center rounded-full border border-line bg-surface p-2 text-muted opacity-60"
-      >
-        <BellOffIcon className="h-4 w-4" />
-      </button>
+      <p className="text-sm text-muted">
+        Add VAPID keys on the server to turn on push nudges.
+      </p>
     );
   }
 
@@ -187,51 +139,45 @@ export function PushToggle() {
   const busy = state === 'pending' || state === 'loading';
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={enabled ? disable : enable}
-        disabled={busy}
-        aria-pressed={enabled}
-        aria-label={
-          enabled ? 'Turn off daily reminders' : 'Turn on daily reminders'
-        }
-        title={
-          enabled
-            ? 'Daily reminders on. Click to turn off.'
-            : 'Get a daily reminder at 9:00 when a follow-up is due'
-        }
-        className={`relative inline-flex items-center justify-center rounded-full border p-2 transition disabled:cursor-not-allowed disabled:opacity-60 ${
-          enabled
-            ? 'border-accent/50 bg-accent/10 text-accent'
-            : 'border-line bg-surface text-muted shadow-soft hover:border-muted/40 hover:text-ink'
-        }`}
-      >
-        {busy ? (
-          <Spinner className="h-4 w-4" />
-        ) : enabled ? (
-          <BellIcon className="h-4 w-4" />
-        ) : (
-          <BellOffIcon className="h-4 w-4" />
-        )}
-        {enabled && (
-          <span
-            aria-hidden="true"
-            className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent"
-          />
-        )}
-      </button>
-
-      {message && (
-        <div
-          role="status"
-          className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 md:bottom-8"
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={enabled ? disable : enable}
+          disabled={busy}
+          className={btnSecondary}
         >
-          <p className="max-w-sm rounded-2xl border border-line bg-surface px-4 py-2 text-center text-sm text-ink shadow-lift">
-            {message}
-          </p>
-        </div>
+          {busy ? (
+            <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+          ) : enabled ? (
+            <Bell className="h-4 w-4" strokeWidth={1.5} />
+          ) : (
+            <BellOff className="h-4 w-4" strokeWidth={1.5} />
+          )}
+          {enabled ? 'Turn off on this device' : 'Turn on on this device'}
+        </button>
+        {enabled && (
+          <button
+            type="button"
+            onClick={async () => {
+              const response = await fetch('/api/push/test', { method: 'POST' }).catch(() => null);
+              showMessage(
+                response && response.ok
+                  ? 'Test notification sent.'
+                  : 'Test failed. Check the server push keys.',
+              );
+            }}
+            className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline"
+          >
+            Send test
+          </button>
+        )}
+      </div>
+      {message && (
+        <p role="status" className="mt-2 text-xs text-muted">
+          {message}
+        </p>
       )}
-    </>
+    </div>
   );
 }

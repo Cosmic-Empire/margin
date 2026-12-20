@@ -1,5 +1,4 @@
-/* Orbit service worker: shows push reminders and opens Today on click. */
-
+/* Margin service worker: shows push nudges and opens the item on click. */
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -8,15 +7,13 @@ self.addEventListener('push', (event) => {
     data = {};
   }
 
-  const title = typeof data.title === 'string' && data.title ? data.title : 'Orbit';
+  const title = typeof data.title === 'string' && data.title ? data.title : 'Margin';
   const options = {
     body:
-      typeof data.body === 'string' && data.body
-        ? data.body
-        : 'You have a follow-up due today.',
+      typeof data.body === 'string' && data.body ? data.body : 'You have something due.',
     icon: '/icon.svg',
     badge: '/icon.svg',
-    tag: typeof data.tag === 'string' && data.tag ? data.tag : 'orbit-reminder',
+    tag: typeof data.tag === 'string' && data.tag ? data.tag : 'margin-nudge',
     data: { url: typeof data.url === 'string' && data.url ? data.url : '/today' },
   };
 
@@ -35,11 +32,7 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     (async () => {
-      const windows = await self.clients.matchAll({
-        type: 'window',
-        includeUncontrolled: true,
-      });
-
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of windows) {
         if (client.url.startsWith(self.location.origin) && 'focus' in client) {
           await client.focus();
@@ -53,7 +46,6 @@ self.addEventListener('notificationclick', (event) => {
           return;
         }
       }
-
       await self.clients.openWindow(target);
     })(),
   );

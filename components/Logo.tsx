@@ -2,29 +2,19 @@ interface LogoMarkProps {
   className?: string;
 }
 
-/**
- * A coral dot with a thin orbit ring around it.
- */
-export function LogoMark({ className = 'h-8 w-8' }: LogoMarkProps) {
+/** A thin vertical margin rule with a solid dot beside it. */
+export function LogoMark({ className = 'h-7 w-7' }: LogoMarkProps) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 48 48"
+      viewBox="0 0 32 32"
       fill="none"
       className={className}
       aria-hidden="true"
       focusable="false"
     >
-      <ellipse
-        cx="24"
-        cy="24"
-        rx="19"
-        ry="10.5"
-        transform="rotate(-28 24 24)"
-        stroke="currentColor"
-        strokeWidth="2.4"
-      />
-      <circle cx="24" cy="24" r="5.5" fill="currentColor" />
+      <line x1="10" y1="4" x2="10" y2="28" stroke="currentColor" strokeWidth="2" />
+      <circle cx="21" cy="16" r="4.5" fill="currentColor" />
     </svg>
   );
 }
@@ -37,16 +27,14 @@ interface LogoProps {
 
 export function Logo({
   className = '',
-  markClassName = 'h-7 w-7',
-  wordClassName = 'text-2xl',
+  markClassName = 'h-6 w-6',
+  wordClassName = 'text-lg',
 }: LogoProps) {
   return (
-    <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <LogoMark className={`${markClassName} text-accent`} />
-      <span
-        className={`font-display font-semibold tracking-tight text-ink ${wordClassName}`}
-      >
-        Orbit
+    <span className={`inline-flex items-center gap-2 ${className}`}>
+      <LogoMark className={markClassName} />
+      <span className={`font-semibold tracking-tight ${wordClassName}`}>
+        Margin
       </span>
     </span>
   );

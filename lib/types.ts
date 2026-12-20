@@ -1,96 +1,118 @@
-export type MomentKind = 'event' | 'status' | 'fact' | 'promise';
+export type ItemKind =
+  | 'deadline'
+  | 'event'
+  | 'payment'
+  | 'return'
+  | 'renewal'
+  | 'followup'
+  | 'promise'
+  | 'errand'
+  | 'read_later';
 
-export type MomentStatus = 'open' | 'done' | 'dismissed';
+export type ItemStatus = 'proposed' | 'open' | 'snoozed' | 'done' | 'dismissed';
 
 export type NudgeAction = 'done' | 'snooze' | 'dismiss';
 
-export interface PersonLite {
+export type NudgeChannel = 'push' | 'extension' | 'desktop' | 'email';
+
+export type SourceType =
+  | 'extension'
+  | 'web'
+  | 'canvas_feed'
+  | 'email_forward'
+  | 'api'
+  | 'calendar';
+
+export interface Item {
   id: string;
-  name: string;
-}
-
-export interface ExtractedMoment {
-  kind: MomentKind;
-  summary: string;
-  eventAt: string | null;
-  nudgeAt: string | null;
-  nudgeText: string | null;
-}
-
-export interface ExtractedPerson {
-  name: string;
-  moments: ExtractedMoment[];
-}
-
-export interface NudgeItem {
-  id: string;
-  kind: MomentKind;
-  summary: string;
-  eventAt: string | null;
-  nudgeAt: string;
-  nudgeText: string;
-  createdAt: string;
-  person: PersonLite;
-  note: {
-    id: string;
-    rawText: string;
-    createdAt: string;
-  } | null;
-}
-
-export interface PersonListItem {
-  id: string;
-  name: string;
-  lastContactedAt: string | null;
-  createdAt: string;
-  lastNoteText: string | null;
-  lastNoteAt: string | null;
-  lastActivityAt: string;
-}
-
-export interface TimelineMoment {
-  id: string;
-  kind: MomentKind;
-  summary: string;
-  eventAt: string | null;
-  nudgeAt: string | null;
-  nudgeText: string | null;
-  status: MomentStatus;
+  captureId: string | null;
+  personId: string | null;
+  kind: ItemKind;
+  title: string;
+  dueAt: string | null;
+  endsAt: string | null;
+  location: string | null;
+  amountCents: number | null;
+  notes: string | null;
+  sourceUrl: string | null;
+  confidence: number | null;
+  status: ItemStatus;
+  effortMinutes: number | null;
   createdAt: string;
 }
 
-export interface TimelineEntry {
+export interface Nudge {
   id: string;
-  rawText: string;
-  createdAt: string;
-  moments: TimelineMoment[];
+  itemId: string;
+  fireAt: string;
+  text: string;
+  channel: NudgeChannel;
+  sentAt: string | null;
+  actedAt: string | null;
+  action: NudgeAction | null;
 }
 
-export interface PersonHeader {
+export interface PlanBlock {
+  id: string;
+  itemId: string;
+  startsAt: string;
+  minutes: number;
+  status: 'planned' | 'done' | 'skipped';
+  manual: boolean;
+}
+
+export interface Person {
   id: string;
   name: string;
   lastContactedAt: string | null;
   createdAt: string;
 }
 
-export interface PersonDetailData {
-  person: PersonHeader;
-  openFollowUps: NudgeItem[];
-  timeline: TimelineEntry[];
-  allPeople: PersonLite[];
+export interface Profile {
+  id: string;
+  timezone: string;
+  quietStart: string;
+  quietEnd: string;
+  digestEnabled: boolean;
+  theme: 'system' | 'light' | 'dark';
+  dailyCapacityMinutes: number;
 }
 
-export interface SavedCapture {
-  person: PersonLite;
-  noteId: string;
-  newPerson: boolean;
-  moments: TimelineMoment[];
+export interface SourceRow {
+  id: string;
+  type: SourceType;
+  label: string | null;
+  config: Record<string, unknown>;
+  lastSyncedAt: string | null;
+  createdAt: string;
 }
 
-export interface CaptureResponse {
-  captures: SavedCapture[];
-  undo: {
-    noteIds: string[];
-    newPersonIds: string[];
-  };
+export interface CaptureRow {
+  id: string;
+  sourceUrl: string | null;
+  pageTitle: string | null;
+  excerpt: string | null;
+  createdAt: string;
+}
+
+export interface Correction {
+  id: string;
+  itemId: string | null;
+  field: string;
+  before: string | null;
+  after: string | null;
+  createdAt: string;
+}
+
+export interface ExtractedItem {
+  kind: ItemKind;
+  title: string;
+  dueAt: string | null;
+  endsAt: string | null;
+  location: string | null;
+  amountCents: number | null;
+  personName: string | null;
+  notes: string | null;
+  confidence: number;
+  effortMinutes: number | null;
 }

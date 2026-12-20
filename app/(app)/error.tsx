@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 
 import { LogoMark } from '@/components/Logo';
+import { btnPrimary } from '@/components/ui';
 
 export default function AppError({
   error,
@@ -17,18 +18,12 @@ export default function AppError({
 
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-2 text-center">
-      <LogoMark className="h-14 w-14 text-accent" />
-      <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight">
-        Something went sideways.
-      </h1>
-      <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted">
-        Orbit hit a snag. Your notes are safe.
+      <LogoMark className="h-10 w-10" />
+      <h1 className="mt-4 text-2xl font-semibold tracking-tight">Something went wrong.</h1>
+      <p className="mt-2 max-w-xs text-sm text-muted">
+        Margin hit a snag. Your items are safe.
       </p>
-      <button
-        type="button"
-        onClick={reset}
-        className="mt-6 inline-flex items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-on-accent shadow-soft transition hover:brightness-95 active:scale-[0.98]"
-      >
+      <button type="button" onClick={reset} className={`${btnPrimary} mt-6`}>
         Try again
       </button>
     </div>

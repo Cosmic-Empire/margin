@@ -11,44 +11,40 @@ const config: Config = {
       colors: {
         background: 'rgb(var(--background) / <alpha-value>)',
         surface: 'rgb(var(--surface) / <alpha-value>)',
-        ink: 'rgb(var(--ink) / <alpha-value>)',
+        line: 'rgb(var(--line) / <alpha-value>)',
         muted: 'rgb(var(--muted) / <alpha-value>)',
-        accent: 'rgb(var(--accent) / <alpha-value>)',
-        'on-accent': 'rgb(var(--on-accent) / <alpha-value>)',
-        success: 'rgb(var(--success) / <alpha-value>)',
-        'on-success': 'rgb(var(--on-success) / <alpha-value>)',
-        line: 'rgb(var(--border) / <alpha-value>)',
-        danger: 'rgb(var(--danger) / <alpha-value>)',
+        ink: 'rgb(var(--ink) / <alpha-value>)',
+        inverse: 'rgb(var(--inverse) / <alpha-value>)',
+        'inverse-ink': 'rgb(var(--inverse-ink) / <alpha-value>)',
       },
       borderRadius: {
-        card: '16px',
+        DEFAULT: '8px',
+        card: '8px',
       },
-      boxShadow: {
-        soft: 'var(--shadow-soft)',
-        lift: 'var(--shadow-lift)',
+      fontSize: {
+        '2xs': ['11px', '14px'],
       },
       fontFamily: {
-        sans: ['var(--font-inter)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['var(--font-fraunces)', 'ui-serif', 'Georgia', 'serif'],
+        sans: ['var(--font-geist-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-geist-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+      transitionDuration: {
+        DEFAULT: '150ms',
       },
       keyframes: {
-        'chip-in': {
-          '0%': { opacity: '0', transform: 'translateY(10px) scale(0.96)' },
-          '60%': { opacity: '1', transform: 'translateY(-2px) scale(1.02)' },
-          '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+        'fade-in': {
+          '0%': { opacity: '0' },
+          '100%': { opacity: '1' },
         },
         'fade-up': {
-          '0%': { opacity: '0', transform: 'translateY(6px)' },
+          '0%': { opacity: '0', transform: 'translateY(4px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
-        },
-        'spin-slow': {
-          to: { transform: 'rotate(360deg)' },
         },
       },
       animation: {
-        'chip-in': 'chip-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1)',
-        'fade-up': 'fade-up 260ms ease-out both',
-        'spin-slow': 'spin-slow 0.8s linear infinite',
+        'fade-in': 'fade-in 150ms ease-out both',
+        'fade-up': 'fade-up 150ms ease-out both',
+        'spin-slow': 'spin 0.7s linear infinite',
       },
     },
   },

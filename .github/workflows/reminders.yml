@@ -1,17 +1,21 @@
-name: Orbit reminders
+name: Margin nudges
 
 on:
   schedule:
-    # Every hour. GitHub can delay scheduled runs by a few minutes.
-    - cron: '0 * * * *'
+    # GitHub Actions runs at best every 5 minutes.
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 jobs:
-  remind:
+  nudge:
     runs-on: ubuntu-latest
     steps:
-      - name: Call the reminder endpoint
+      - name: Trigger the nudge job
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MARGIN_URL: ${{ vars.MARGIN_URL || vars.ORBIT_URL }}
         run: |
+          if [ -z "$MARGIN_URL" ]; then echo "Set the MARGIN_URL repository variable"; exit 1; fi
           curl --fail --silent --show-error \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ vars.ORBIT_URL }}/api/cron/reminders"
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$MARGIN_URL/api/cron/nudges"

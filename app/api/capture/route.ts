@@ -1,73 +1,31 @@
 import { NextResponse } from 'next/server';
 
-import { MAX_NOTE_LENGTH } from '@/lib/constants';
-import { isValidTimeZone } from '@/lib/dates';
-import { hasSupabaseEnv } from '@/lib/env';
-import { ExtractionError, extractPeople } from '@/lib/extract';
+import { jsonError, isRecord, resolveCaptureUser } from '@/lib/api';
+import { MAX_EXCERPT_LENGTH, MAX_TEXT_LENGTH } from '@/lib/constants';
+import { clampText, isValidTimeZone } from '@/lib/dates';
+import { dedupeKey } from '@/lib/dedupe';
+import { extractItems } from '@/lib/llm/extract';
+import { LlmError } from '@/lib/llm/provider';
 import { normalizeNameKey } from '@/lib/names';
-import { createClient } from '@/lib/supabase/server';
-import type {
-  CaptureResponse,
-  MomentKind,
-  MomentStatus,
-  PersonLite,
-  SavedCapture,
-  TimelineMoment,
-} from '@/lib/types';
+import { mapItem, ITEM_COLUMNS } from '@/lib/queries';
+import { getProfile } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-interface RawInsertedMoment {
-  id: string;
-  kind: MomentKind;
-  summary: string;
-  event_at: string | null;
-  nudge_at: string | null;
-  nudge_text: string | null;
-  status: MomentStatus;
-  created_at: string;
-}
-
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function nameKey(name: string): string {
-  return normalizeNameKey(name) || name.trim().toLowerCase();
-}
-
-function stringArray(value: unknown, limit: number): string[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is string => typeof item === 'string')
-    .slice(0, limit);
+function hashContent(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
 }
 
 export async function POST(request: Request) {
-  if (!hasSupabaseEnv()) {
-    return jsonError(
-      'Supabase is not set up yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.',
-      503,
-    );
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return jsonError('Please sign in again.', 401);
-  }
+  const auth = await resolveCaptureUser(request);
+  if (auth.error) return auth.error;
+  const { supabase, userId } = auth;
 
   let body: unknown;
   try {
@@ -75,289 +33,199 @@ export async function POST(request: Request) {
   } catch {
     return jsonError('That request was not valid.', 400);
   }
+  if (!isRecord(body)) return jsonError('That request was not valid.', 400);
 
-  if (!isRecord(body)) {
-    return jsonError('That request was not valid.', 400);
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!text) return jsonError('Add some text to capture first.', 400);
+  if (text.length > MAX_TEXT_LENGTH * 2) {
+    return jsonError('That capture is too long. Try just the relevant part.', 400);
   }
 
-  const text =
-    typeof body.text === 'string'
-      ? body.text.replace(/\r\n/g, '\n').trim()
-      : '';
-
-  if (!text) {
-    return jsonError('Write a quick note first.', 400);
-  }
-  if (text.length > MAX_NOTE_LENGTH) {
-    return jsonError(`Keep notes under ${MAX_NOTE_LENGTH} characters.`, 400);
-  }
+  const url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 2000) : null;
+  const title =
+    typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 300) : null;
+  const sourceType =
+    typeof body.source === 'string' && body.source.trim() ? body.source.trim() : auth.via === 'token' ? 'api' : 'web';
 
   let timezone = 'UTC';
-  if (body.timezone !== undefined) {
-    if (typeof body.timezone !== 'string' || !isValidTimeZone(body.timezone)) {
-      return jsonError('Unknown timezone.', 400);
-    }
+  try {
+    const profile = await getProfile(supabase, { id: userId } as never);
+    timezone = profile.timezone;
+  } catch {
+    timezone = 'UTC';
+  }
+  if (typeof body.timezone === 'string' && isValidTimeZone(body.timezone)) {
     timezone = body.timezone;
   }
 
-  let personId: string | null = null;
-  if (body.personId !== undefined && body.personId !== null && body.personId !== '') {
-    if (typeof body.personId !== 'string' || !UUID_RE.test(body.personId)) {
-      return jsonError('That person was not found.', 404);
-    }
-    personId = body.personId;
-  }
-
-  let scopedPerson: PersonLite | null = null;
-  if (personId) {
-    const { data, error } = await supabase
-      .from('people')
-      .select('id, name')
-      .eq('id', personId)
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    if (error) {
-      console.error('[orbit] Person lookup failed:', error.message);
-      return jsonError('Could not load that person. Please try again.', 500);
-    }
-    if (!data) {
-      return jsonError('That person no longer exists.', 404);
-    }
-    scopedPerson = { id: data.id as string, name: data.name as string };
-  }
-
   const now = new Date();
-  let extractedPeople;
+
+  let sourceId: string | null = null;
+  if (typeof body.sourceId === 'string') {
+    const { data: source } = await supabase
+      .from('sources')
+      .select('id')
+      .eq('id', body.sourceId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (source) sourceId = (source as { id: string }).id;
+  } else {
+    const { data: source } = await supabase
+      .from('sources')
+      .insert({ user_id: userId, type: sourceType, label: sourceType })
+      .select('id')
+      .single();
+    if (source) sourceId = (source as { id: string }).id;
+  }
+
+  const { data: captureRow, error: captureError } = await supabase
+    .from('captures')
+    .insert({
+      user_id: userId,
+      source_id: sourceId,
+      source_url: url,
+      page_title: title,
+      excerpt: clampText(text, MAX_EXCERPT_LENGTH),
+      content_hash: hashContent(`${url ?? ''}|${text}`),
+    })
+    .select('id')
+    .single();
+
+  if (captureError || !captureRow) {
+    console.error('[margin] Capture insert failed:', captureError?.message);
+    return jsonError('Could not save that capture. Please try again.', 500);
+  }
+  const captureId = (captureRow as { id: string }).id;
+
+  let examples: string[] = [];
   try {
-    extractedPeople = await extractPeople({
+    const { data } = await supabase
+      .from('corrections')
+      .select('field, before, after')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(8)
+      .returns<{ field: string; before: string | null; after: string | null }[]>();
+    examples = (data ?? [])
+      .filter((row) => row.before && row.after)
+      .map((row) => `Field ${row.field}: "${row.before}" should be "${row.after}"`);
+  } catch {
+    examples = [];
+  }
+
+  let extracted;
+  try {
+    extracted = await extractItems({
       text,
+      title,
+      url,
       now,
       timezone,
-      scopedPersonName: scopedPerson?.name,
+      examples,
     });
   } catch (error) {
-    if (error instanceof ExtractionError) {
+    if (error instanceof LlmError) {
       return jsonError(error.message, error.status);
     }
-    console.error(
-      '[orbit] Note extraction failed:',
-      error instanceof Error ? error.message : 'Unknown error',
-    );
-    return jsonError('Could not read that note. Please try again.', 500);
+    console.error('[margin] Extraction failed:', error instanceof Error ? error.message : 'unknown');
+    return jsonError('Could not read that capture. Please try again.', 500);
+  }
+
+  if (extracted.items.length === 0) {
+    return NextResponse.json({ captureId, items: [], saved: 0 }, { status: 201 });
   }
 
   // Match people by first name, ignoring case and accents.
-  const { data: existingPeople, error: peopleError } = await supabase
+  const { data: existingPeople } = await supabase
     .from('people')
     .select('id, name')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: true });
-
-  if (peopleError) {
-    console.error('[orbit] People lookup failed:', peopleError.message);
-    return jsonError('Could not save that note. Please try again.', 500);
+    .eq('user_id', userId)
+    .returns<{ id: string; name: string }[]>();
+  const peopleByKey = new Map<string, string>();
+  for (const person of existingPeople ?? []) {
+    const key = normalizeNameKey(person.name);
+    if (key && !peopleByKey.has(key)) peopleByKey.set(key, person.id);
   }
 
-  const peopleByKey = new Map<string, PersonLite>();
-  for (const person of (existingPeople ?? []) as PersonLite[]) {
-    const key = nameKey(person.name);
-    if (!peopleByKey.has(key)) {
-      peopleByKey.set(key, { id: person.id, name: person.name });
-    }
-  }
+  const createdIds: string[] = [];
+  const skippedKeys: string[] = [];
 
-  const captures: SavedCapture[] = [];
-  const noteIds: string[] = [];
-  const newPersonIds: string[] = [];
-
-  try {
-    for (const extracted of extractedPeople) {
-      let person: PersonLite;
-      let newPerson = false;
-
-      if (scopedPerson) {
-        person = scopedPerson;
-      } else {
-        const key = nameKey(extracted.name);
+  for (const item of extracted.items) {
+    let personId: string | null = null;
+    if (item.personName) {
+      const key = normalizeNameKey(item.personName);
+      if (key) {
         const existing = peopleByKey.get(key);
         if (existing) {
-          person = existing;
+          personId = existing;
         } else {
-          const { data: created, error: createError } = await supabase
+          const { data: created } = await supabase
             .from('people')
-            .insert({ user_id: user.id, name: extracted.name })
-            .select('id, name')
+            .insert({ user_id: userId, name: item.personName })
+            .select('id')
             .single();
-
-          if (createError || !created) {
-            throw new Error(
-              `Could not create person: ${createError?.message ?? 'no row returned'}`,
-            );
+          if (created) {
+            personId = (created as { id: string }).id;
+            peopleByKey.set(key, personId);
           }
-
-          person = { id: created.id as string, name: created.name as string };
-          newPerson = true;
-          newPersonIds.push(person.id);
-          peopleByKey.set(key, person);
         }
       }
-
-      const { data: noteRow, error: noteError } = await supabase
-        .from('notes')
-        .insert({
-          user_id: user.id,
-          person_id: person.id,
-          raw_text: text,
-        })
-        .select('id')
-        .single();
-
-      if (noteError || !noteRow) {
-        throw new Error(
-          `Could not create note: ${noteError?.message ?? 'no row returned'}`,
-        );
-      }
-
-      const noteId = noteRow.id as string;
-      noteIds.push(noteId);
-
-      const momentRows = extracted.moments.map((moment) => ({
-        user_id: user.id,
-        person_id: person.id,
-        note_id: noteId,
-        kind: moment.kind,
-        summary: moment.summary,
-        event_at: moment.eventAt,
-        nudge_at: moment.nudgeAt,
-        nudge_text: moment.nudgeText,
-        status: 'open' as const,
-      }));
-
-      const { data: insertedMoments, error: momentsError } = await supabase
-        .from('moments')
-        .insert(momentRows)
-        .select(
-          'id, kind, summary, event_at, nudge_at, nudge_text, status, created_at',
-        );
-
-      if (momentsError || !insertedMoments || insertedMoments.length === 0) {
-        throw new Error(
-          `Could not create moments: ${momentsError?.message ?? 'no rows returned'}`,
-        );
-      }
-
-      const moments: TimelineMoment[] = (
-        insertedMoments as RawInsertedMoment[]
-      ).map((moment) => ({
-        id: moment.id,
-        kind: moment.kind,
-        summary: moment.summary,
-        eventAt: moment.event_at,
-        nudgeAt: moment.nudge_at,
-        nudgeText: moment.nudge_text,
-        status: moment.status,
-        createdAt: moment.created_at,
-      }));
-
-      captures.push({ person, noteId, newPerson, moments });
-    }
-  } catch (error) {
-    console.error(
-      '[orbit] Capture write failed:',
-      error instanceof Error ? error.message : 'Unknown error',
-    );
-
-    // Best-effort rollback so a partial save never stays behind.
-    if (noteIds.length > 0) {
-      await supabase
-        .from('notes')
-        .delete()
-        .in('id', noteIds)
-        .eq('user_id', user.id);
-    }
-    if (newPersonIds.length > 0) {
-      await supabase
-        .from('people')
-        .delete()
-        .in('id', newPersonIds)
-        .eq('user_id', user.id);
     }
 
-    return jsonError('Could not save that note. Please try again.', 500);
+    const key = dedupeKey({
+      title: item.title,
+      kind: item.kind,
+      dueAt: item.dueAt,
+      sourceUrl: url,
+    });
+
+    const row = {
+      user_id: userId,
+      capture_id: captureId,
+      person_id: personId,
+      kind: item.kind,
+      title: item.title,
+      due_at: item.dueAt,
+      ends_at: item.endsAt,
+      location: item.location,
+      amount_cents: item.amountCents,
+      notes: item.notes,
+      source_url: url,
+      confidence: item.confidence,
+      status: 'proposed',
+      effort_minutes: item.effortMinutes,
+      dedupe_key: key,
+    };
+
+    const { data: inserted, error: insertError } = await supabase
+      .from('items')
+      .upsert(row, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true })
+      .select(ITEM_COLUMNS);
+
+    if (insertError) {
+      console.error('[margin] Item insert failed:', insertError.message);
+      continue;
+    }
+    if (inserted && inserted.length > 0) {
+      createdIds.push((inserted[0] as { id: string }).id);
+    } else {
+      skippedKeys.push(key);
+    }
   }
 
-  const response: CaptureResponse = {
-    captures,
-    undo: { noteIds, newPersonIds },
-  };
+  const { data: items } = await supabase
+    .from('items')
+    .select(ITEM_COLUMNS)
+    .in('id', createdIds.length > 0 ? createdIds : ['00000000-0000-0000-0000-000000000000'])
+    .returns<Record<string, unknown>[]>();
 
-  return NextResponse.json(response, { status: 201 });
-}
-
-export async function DELETE(request: Request) {
-  if (!hasSupabaseEnv()) {
-    return jsonError('Supabase is not set up yet.', 503);
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return jsonError('Please sign in again.', 401);
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonError('That request was not valid.', 400);
-  }
-
-  if (!isRecord(body)) {
-    return jsonError('That request was not valid.', 400);
-  }
-
-  const noteIds = stringArray(body.noteIds, 25).filter((id) => UUID_RE.test(id));
-  const newPersonIds = stringArray(body.newPersonIds, 25).filter((id) =>
-    UUID_RE.test(id),
+  return NextResponse.json(
+    {
+      captureId,
+      items: (items ?? []).map((row) => mapItem(row as never)),
+      saved: createdIds.length,
+      duplicates: skippedKeys.length,
+    },
+    { status: 201 },
   );
-
-  if (noteIds.length === 0) {
-    return jsonError('Nothing to undo.', 400);
-  }
-
-  const { error: deleteError } = await supabase
-    .from('notes')
-    .delete()
-    .in('id', noteIds)
-    .eq('user_id', user.id);
-
-  if (deleteError) {
-    console.error('[orbit] Undo failed:', deleteError.message);
-    return jsonError('Could not undo that note. Please try again.', 500);
-  }
-
-  // A person created by this capture should disappear too, but only when no
-  // other notes were added to them in the meantime.
-  for (const personId of newPersonIds) {
-    const { count, error: countError } = await supabase
-      .from('notes')
-      .select('id', { count: 'exact', head: true })
-      .eq('person_id', personId)
-      .eq('user_id', user.id);
-
-    if (!countError && count === 0) {
-      await supabase
-        .from('people')
-        .delete()
-        .eq('id', personId)
-        .eq('user_id', user.id);
-    }
-  }
-
-  return NextResponse.json({ ok: true });
 }

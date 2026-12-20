@@ -1,29 +1,31 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
 
-import { PeopleDirectory } from '@/components/PeopleDirectory';
-import { safeTimeZone } from '@/lib/dates';
-import { getPeopleDirectory } from '@/lib/queries';
+import { PeopleView } from '@/components/PeopleView';
+import { PageHeader } from '@/components/ui';
+import { getPeople } from '@/lib/queries';
+import { getProfile } from '@/lib/session';
 import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
-
-export const metadata: Metadata = {
-  title: 'People',
-};
+export const metadata: Metadata = { title: 'People' };
 
 export default async function PeoplePage() {
   const supabase = await createClient();
-  const cookieStore = await cookies();
-  const timezone = safeTimeZone(cookieStore.get('orbit_tz')?.value);
-  const now = new Date();
-  const people = await getPeopleDirectory(supabase);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+  const profile = await getProfile(supabase, user);
+  const people = await getPeople(supabase);
 
   return (
-    <PeopleDirectory
-      people={people}
-      nowIso={now.toISOString()}
-      timezone={timezone}
-    />
+    <div>
+      <PageHeader title="People" subtitle="Follow-ups and who you owe a reply" />
+      <PeopleView
+        people={people}
+        timezone={profile.timezone}
+        nowIso={new Date().toISOString()}
+      />
+    </div>
   );
 }

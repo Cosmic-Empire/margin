@@ -1,42 +1,19 @@
 import { NextResponse } from 'next/server';
 
-import { hasSupabaseEnv } from '@/lib/env';
-import { firstNameOf, normalizeNameKey } from '@/lib/names';
-import { createClient } from '@/lib/supabase/server';
+import { isRecord, jsonError, requireUser } from '@/lib/api';
+import { cleanPersonName } from '@/lib/names';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
-export async function PATCH(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireUser();
+  if (auth.error) return auth.error;
+  const { supabase, user } = auth;
   const { id } = await context.params;
-
-  if (!UUID_RE.test(id)) {
-    return jsonError('That person was not found.', 404);
-  }
-
-  if (!hasSupabaseEnv()) {
-    return jsonError('Supabase is not set up yet.', 503);
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return jsonError('Please sign in again.', 401);
-  }
+  if (!UUID_RE.test(id)) return jsonError('That person was not found.', 404);
 
   let body: unknown;
   try {
@@ -44,80 +21,34 @@ export async function PATCH(
   } catch {
     return jsonError('That request was not valid.', 400);
   }
+  if (!isRecord(body)) return jsonError('That request was not valid.', 400);
 
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return jsonError('That request was not valid.', 400);
+  const updates: Record<string, unknown> = {};
+  if (body.name !== undefined) {
+    const name = cleanPersonName(body.name);
+    if (!name) return jsonError('Enter a name.', 400);
+    updates.name = name;
   }
+  if (body.contacted === true) updates.last_contacted_at = new Date().toISOString();
 
-  const rawName = (body as Record<string, unknown>).name;
-  const name =
-    typeof rawName === 'string' ? rawName.replace(/\s+/g, ' ').trim() : '';
+  if (Object.keys(updates).length === 0) return jsonError('Nothing to update.', 400);
 
-  if (!name) {
-    return jsonError('Enter a name.', 400);
-  }
-  if (name.length > 80) {
-    return jsonError('Keep names under 80 characters.', 400);
-  }
-
-  const newKey = normalizeNameKey(name);
-  if (!newKey) {
-    return jsonError('Enter a name with at least one letter or number.', 400);
-  }
-
-  const { data: person, error: personError } = await supabase
+  const { error } = await supabase
     .from('people')
-    .select('id')
+    .update(updates)
     .eq('id', id)
-    .eq('user_id', user.id)
-    .maybeSingle();
+    .eq('user_id', user.id);
+  if (error) return jsonError('Could not update that person.', 500);
+  return NextResponse.json({ ok: true });
+}
 
-  if (personError) {
-    console.error('[orbit] Person lookup failed:', personError.message);
-    return jsonError('Could not rename that person. Please try again.', 500);
-  }
-  if (!person) {
-    return jsonError('That person was not found.', 404);
-  }
-
-  const { data: others, error: othersError } = await supabase
-    .from('people')
-    .select('id, name')
-    .eq('user_id', user.id)
-    .neq('id', id);
-
-  if (othersError) {
-    console.error('[orbit] People lookup failed:', othersError.message);
-    return jsonError('Could not rename that person. Please try again.', 500);
-  }
-
-  const duplicate = (others ?? []).find(
-    (other: { id: string; name: string }) => normalizeNameKey(other.name) === newKey,
-  );
-  if (duplicate) {
-    return jsonError(
-      `You already have ${firstNameOf(duplicate.name)}. Merge the two people instead.`,
-      409,
-    );
-  }
-
-  const { data: updated, error: updateError } = await supabase
-    .from('people')
-    .update({ name })
-    .eq('id', id)
-    .eq('user_id', user.id)
-    .select('id, name')
-    .single();
-
-  if (updateError || !updated) {
-    console.error(
-      '[orbit] Rename failed:',
-      updateError?.message ?? 'no row returned',
-    );
-    return jsonError('Could not rename that person. Please try again.', 500);
-  }
-
-  return NextResponse.json({
-    person: { id: updated.id as string, name: updated.name as string },
-  });
+export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireUser();
+  if (auth.error) return auth.error;
+  const { supabase, user } = auth;
+  const { id } = await context.params;
+  if (!UUID_RE.test(id)) return jsonError('That person was not found.', 404);
+  const { error } = await supabase.from('people').delete().eq('id', id).eq('user_id', user.id);
+  if (error) return jsonError('Could not delete that person.', 500);
+  return NextResponse.json({ ok: true });
 }

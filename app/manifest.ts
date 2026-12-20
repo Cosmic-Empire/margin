@@ -2,14 +2,14 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Orbit',
-    short_name: 'Orbit',
-    description: 'Remember the people who matter.',
+    name: 'Margin',
+    short_name: 'Margin',
+    description: 'Never miss what you read.',
     start_url: '/today',
     scope: '/',
     display: 'standalone',
-    background_color: '#FAF7F2',
-    theme_color: '#FAF7F2',
+    background_color: '#FFFFFF',
+    theme_color: '#FFFFFF',
     icons: [
       {
         src: '/icon.svg',

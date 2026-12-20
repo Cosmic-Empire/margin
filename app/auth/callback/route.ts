@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
-    console.error('[orbit] Auth callback failed:', error.message);
+    console.error('[margin] Auth callback failed:', error.message);
     return NextResponse.redirect(failureUrl);
   }
 

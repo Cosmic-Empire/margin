@@ -1,84 +1,46 @@
 import { NextResponse } from 'next/server';
 
-import { hasSupabaseEnv } from '@/lib/env';
+import { jsonError, requireUser } from '@/lib/api';
 import { hasPushConfig, sendPush } from '@/lib/push';
-import { createClient } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-interface SubRow {
-  id: string;
-  endpoint: string;
-  p256dh: string;
-  auth: string;
-}
-
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
-/** Sends a confirmation notification to the signed-in user's devices. */
 export async function POST() {
-  if (!hasSupabaseEnv()) {
-    return jsonError('Supabase is not set up yet.', 503);
-  }
+  const auth = await requireUser();
+  if (auth.error) return auth.error;
   if (!hasPushConfig()) {
-    return jsonError('Push is not set up on this server.', 503);
+    return jsonError('Push is not set up on the server. Check the VAPID keys.', 503);
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return jsonError('Please sign in again.', 401);
-  }
-
-  const { data, error } = await supabase
+  const { data, error } = await auth.supabase
     .from('push_subscriptions')
-    .select('id, endpoint, p256dh, auth')
-    .eq('user_id', user.id)
-    .returns<SubRow[]>();
-
-  if (error) {
-    console.error('[orbit] Push test lookup failed:', error.message);
-    return jsonError('Could not send a test notification.', 500);
-  }
+    .select('id, endpoint, keys')
+    .eq('user_id', auth.user.id)
+    .returns<{ id: string; endpoint: string; keys: { p256dh?: string; auth?: string } }[]>();
+  if (error) return jsonError('Could not load your devices.', 500);
 
   const subs = data ?? [];
-  if (subs.length === 0) {
-    return jsonError('No notification device is connected.', 404);
-  }
-
-  const payload = {
-    title: 'Orbit reminders are on',
-    body: 'You will get a daily nudge at 9:00 when a follow-up is due.',
-    url: '/today',
-    tag: 'orbit-test',
-  };
+  if (subs.length === 0) return jsonError('Turn on notifications on this device first.', 400);
 
   let sent = 0;
-  let removed = 0;
-
   for (const sub of subs) {
+    if (!sub.keys?.p256dh || !sub.keys?.auth) continue;
     const result = await sendPush(
-      { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
-      payload,
+      { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+      {
+        title: 'Margin test',
+        body: 'Nudges will arrive here before things are due.',
+        url: '/today',
+        tag: 'margin-test',
+      },
     );
-    if (result === 'sent') {
-      sent += 1;
-    } else if (result === 'gone') {
-      const { error: deleteError } = await supabase
-        .from('push_subscriptions')
-        .delete()
-        .eq('id', sub.id)
-        .eq('user_id', user.id);
-      if (!deleteError) removed += 1;
+    if (result === 'sent') sent += 1;
+    if (result === 'gone') {
+      await auth.supabase.from('push_subscriptions').delete().eq('id', sub.id);
     }
   }
 
-  return NextResponse.json({ ok: sent > 0, sent, removed });
+  if (sent === 0) return jsonError('Could not send the test notification. Check the server push keys.', 500);
+  return NextResponse.json({ ok: true, sent });
 }

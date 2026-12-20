@@ -1,30 +1,46 @@
-# Orbit
+# Margin
 
-**Remember the people who matter.**
+**Never miss what you read.**
 
-Jot a quick note about someone. Orbit files it under that person, works out when to nudge you, and shows the follow-up on the right day.
+Margin turns whatever you are reading on the web into things you will actually do, then nudges
+you at the right moment. One click on any page extracts the obligations in it: deadlines,
+appointments, return windows, renewals, bills, RSVPs, promises. You confirm in one tap, and
+Margin tracks them, plans around them, and reminds you before they bite.
 
-Example: type `Jake's interview is Friday, he's nervous`. Gemini extracts Jake, the interview and a nudge for Saturday. On Saturday, Today shows: **Ask Jake how the interview went.** Tap **Texted** and the card clears and is logged.
+Core loop: **capture → extract → confirm → track → nudge → plan.**
 
-## What is in this cut
+## What is in this cut (section 4.1: Website, PWA)
 
-- **Login** (`/login`): Google sign-in and email magic link through Supabase Auth.
-- **Daily push reminders**: tap the bell in the header to get a push at 9:00 local time when at least one follow-up is due. Works on Chrome, Edge, Firefox and Safari.
-- **Today** (`/today`): due follow-ups, original note context, **Texted / Snooze / Dismiss**, pinned capture bar, confirmation chip with **Undo**.
-- **People** (`/people`): search, last note snippet, last contacted, sorted by recent activity.
-- **Person** (`/people/[id]`): open follow-ups at the top, scoped quick-add, timeline of notes and moments, rename and merge in the `⋯` menu.
-- Warm light and dark themes from the system setting, mobile-first layout with a bottom tab bar on phones and a top bar on desktop.
-- The `/upcoming` stretch screen is **not** in this cut.
+- `/` landing page with one sentence and the two buttons: **Open app** and **Add to Chrome**
+- `/login` Google sign-in and magic link (Supabase Auth)
+- `/today` overdue, due today, next 7 days, review queue, done today
+- `/inbox` review queue: confirm, edit, or dismiss freshly extracted items
+- `/items` all items with search and filters (kind, status, source, due range)
+- `/items/[id]` detail: edit fields, source link, history (corrections), nudge schedule, plan blocks
+- `/week` week view of items and planned work blocks
+- `/plan` workload planner: "start by" dates, suggested blocks, iCal download/feed
+- `/people` people and follow-ups, mark contacted
+- `/sources` Canvas calendar feed (iCal), forwarding address, API tokens
+- `/settings` notifications, quiet hours, timezone, theme, daily capacity, data export, delete account
+- `/privacy` plain-language privacy page
+- Global quick-add bar on every app page (`Ctrl/Cmd+K`)
+- Web push nudges with quiet hours, digest collapse, and one escalation
+- Black-and-white design system, Geist Sans and Geist Mono, light and dark themes
+
+Not yet in this cut: browser extension (4.2), Tauri desktop (4.3), native mobile, server-side email
+intake, and Gmail OAuth. The forwarding address is shown on `/sources` for the later step.
 
 ## Stack
 
 - Next.js **16.5** (App Router) + React 19 + TypeScript + Tailwind CSS
 - Supabase (Auth, Postgres, Row Level Security) with `@supabase/ssr`
-- Gemini API (`gemini-3.5-flash-lite` by default) through a Next.js route handler
-- Vitest for the date, nudge and extraction rules
+- Gemini structured output through one provider abstraction in `lib/llm`
+- Zod validation for model output, Lucide icons, `web-push` for VAPID push
+- Vitest for dates, nudge rules, planner, dedupe, iCal and extraction
 - Deploy target: Vercel
 
-> Next.js 16 renamed `middleware.ts` to `proxy.ts`. Session refresh and route protection live in `proxy.ts` and `lib/supabase/proxy.ts`.
+> Next.js 16 renamed `middleware.ts` to `proxy.ts`. Session refresh and route protection live in
+> `proxy.ts` and `lib/supabase/proxy.ts`.
 
 ## Setup
 
@@ -36,26 +52,24 @@ npm install
 
 ### 2. Create the database
 
-Create a Supabase project, open **SQL Editor**, and run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql), then [`supabase/migrations/0002_push.sql`](supabase/migrations/0002_push.sql). With the Supabase CLI you can also run `supabase db push`.
+Create a Supabase project, open **SQL Editor**, and run
+[`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql). With the Supabase CLI
+run `supabase db push`.
 
-This creates:
+The migration replaces the old Orbit tables and creates: `profiles`, `sources`, `captures`,
+`people`, `items`, `nudges`, `plan_blocks`, `push_subscriptions`, `api_tokens`, `corrections`,
+one RLS policy per table, and a trigger that creates a profile on sign-up.
 
-- `people`, `notes`, `moments` with indexes
-- `push_subscriptions`, one row per browser that turned on reminders
-- one RLS policy per table: `user_id = auth.uid()` for read and write
-- `merge_people(source, target)`, which moves notes and follow-ups and removes the source person in one transaction
-
-### 3. Turn on sign-in (not needed for push, which uses the service worker)
+### 3. Turn on sign-in
 
 In Supabase **Authentication → URL Configuration**:
 
-- Site URL: `http://localhost:3000` for local development. Change it to `https://YOUR-VERCEL-DOMAIN` before you use the deployed site.
-- Redirect URLs: `http://localhost:3000/auth/callback` and `https://YOUR-VERCEL-DOMAIN/auth/callback` (or `https://YOUR-VERCEL-DOMAIN/**` to allow any path on the deployed site).
+- Site URL: `http://localhost:3000` for local development; change it to your deployed URL later.
+- Redirect URLs: `http://localhost:3000/auth/callback` and
+  `https://YOUR-VERCEL-DOMAIN/auth/callback`.
 
-Then:
-
-- **Google**: enable the Google provider in Supabase and add your Google OAuth client ID and secret. Use the callback URL shown on the Supabase provider page in Google Cloud.
-- **Email**: enable the Email provider so magic links work. Orbit uses the PKCE flow, so open the magic link in the same browser that asked for it.
+Then enable **Google** (add your OAuth client ID and secret) and **Email** (magic links use PKCE,
+so open the link in the same browser that asked for it).
 
 ### 4. Environment
 
@@ -64,14 +78,14 @@ Copy `.env.example` to `.env.local` and fill it in:
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase anon key or new publishable key (`sb_publishable_...`) |
-| `GEMINI_API_KEY` | Yes | Used only on the server by `/api/capture`. Create one at [Google AI Studio](https://aistudio.google.com/apikey) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Anon or publishable key |
+| `GEMINI_API_KEY` | Yes | Server only. Create one at [Google AI Studio](https://aistudio.google.com/apikey) |
 | `GEMINI_MODEL` | No | Defaults to `gemini-3.5-flash-lite` |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Yes for reminders | Web Push public key |
-| `VAPID_PRIVATE_KEY` | Yes for reminders | Web Push private key. Keep it on the server |
-| `VAPID_SUBJECT` | No | Contact for push services. Defaults to the project URL |
-| `CRON_SECRET` | Yes for reminders | Long random value. The reminder job sends it as a Bearer token |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes for reminders | From **Supabase → Project Settings → API Keys**. Used only by the reminder job, never in the browser |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | For push | Web Push public key |
+| `VAPID_PRIVATE_KEY` | For push | Web Push private key |
+| `CRON_SECRET` | For nudges | Bearer secret for the nudge job |
+| `SUPABASE_SERVICE_ROLE_KEY` | For nudges, API tokens, delete account | Server only |
+| `FORWARDING_DOMAIN` | No | Domain shown in the forwarding address |
 
 Generate the VAPID key pair once:
 
@@ -79,125 +93,78 @@ Generate the VAPID key pair once:
 npx web-push generate-vapid-keys
 ```
 
-Copy `Public Key` to `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `Private Key` to `VAPID_PRIVATE_KEY`. Make any long random string for `CRON_SECRET` (for example 32 random bytes as hex).
-
-Without the Supabase variables, `/login` shows setup steps instead of crashing. Without the VAPID keys, the bell button in the header is disabled.
-
 ### 5. Run
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
-Sign in, then try a note such as `Jake's interview is Friday, he's nervous`.
-
-## Deploy to Vercel
-
-1. Push the project to a Git repository and import it in Vercel.
-2. Add the environment variables from the table above in **Project Settings → Environment Variables**. `NEXT_PUBLIC_VAPID_PUBLIC_KEY` must be set at build time, so set it before the first deploy.
-3. Deploy, then set **Supabase → Authentication → URL Configuration**:
-   - Site URL: `https://YOUR-VERCEL-DOMAIN`
-   - Add `https://YOUR-VERCEL-DOMAIN/**` to Redirect URLs (keep the localhost entries for local development).
-4. Open the Vercel URL and sign in. Changes to the Supabase URL settings apply at once, with no redeploy.
-5. Schedule the hourly reminder job (see **How reminders work** below).
-
-### Schedule the reminder job
-
-Vercel **Hobby** cron jobs can run only once per day, so this project ships a GitHub Actions workflow instead: [`.github/workflows/reminders.yml`](.github/workflows/reminders.yml). It calls `GET /api/cron/reminders` every hour.
-
-1. In the GitHub repository, open **Settings → Secrets and variables → Actions**.
-2. Add a repository **secret** named `CRON_SECRET` with the same value as the Vercel env var `CRON_SECRET`.
-3. Add a repository **variable** named `ORBIT_URL` with your deployed address, for example `https://orbit.vercel.app` (no trailing slash).
-4. The workflow runs every hour. Run it once by hand from the **Actions** tab (`Orbit reminders` → **Run workflow**) to check it.
-
-If you use Vercel **Pro**, you can instead add this `vercel.json` and drop the GitHub workflow:
-
-```json
-{
-  "crons": [{ "path": "/api/cron/reminders", "schedule": "0 * * * *" }]
-}
-```
-
-No `SUPABASE_SERVICE_ROLE_KEY` is needed. Every query runs as the signed-in user under RLS.
+Open [http://localhost:3000](http://localhost:3000). Sign in, then press **Ctrl/Cmd+K** and paste
+anything with a deadline, like a Canvas announcement or an order confirmation.
 
 ## How capture works
 
-`POST /api/capture` receives `{ text, timezone, personId? }`.
+`POST /api/capture` accepts `{ text, url?, title?, timezone? }` with either a signed-in session or
+`Authorization: Bearer <api token>`.
 
-1. The server checks the session and adds the current date and time zone.
-2. Gemini receives a system prompt with the date, time zone, JSON shape and nudge rules, plus a response schema. It returns JSON only:
-   ```json
-   {
-     "people": [{
-       "name": "Jake",
-       "moments": [{
-         "kind": "event",
-         "summary": "Job interview, feeling nervous",
-         "event_at": "2026-12-25T00:00:00-05:00",
-         "nudge_at": "2026-12-26T10:00:00-05:00",
-         "nudge_text": "Ask Jake how the interview went"
-       }]
-     }]
-   }
-   ```
-3. The server parses and validates the JSON, then applies the nudge rules **again in code** as a safety net.
-4. Each name is matched to an existing person by first name, ignoring case and accents. A new person is created when no match exists. A note and its moments are inserted.
-5. The response lists what was saved, so the UI can show `Saved under Jake · nudge Sat` with **Undo**.
+1. The text is cleaned (tags, scripts and page chrome removed) and capped.
+2. `lib/llm` builds a structured-output prompt with the current date, timezone, page title/URL,
+   item kinds, and recent corrections as few-shot examples.
+3. The model returns JSON, validated with Zod. Invalid JSON fails closed: no items, no guesses.
+4. Each item gets a confidence score. Below 0.7 it stays `proposed` with a `Check` tag.
+5. The same item from the same page merges through `dedupe_key` (`user_id`, `dedupe_key` unique).
+6. Items wait in `/inbox` as `proposed`. Confirm opens the item and schedules nudges.
 
-When `personId` is present (quick-add on a person page), every moment is attached to that person. If Gemini returns no usable people for a person-scoped note, Orbit still saves the note as a quiet detail.
+Edits are stored in `corrections`, which feed back into future prompts.
 
-**Undo** (`DELETE /api/capture`) deletes the note; its moments cascade. A person created by that capture is removed too, unless another note was added to them in the meantime.
+## How nudges work
 
-### Nudge rules
+Default lead times by kind follow the spec (`lib/nudges.ts`): deadlines 3 days / 1 day / morning
+of; events 1 day / 2 hours; payments 3 days / day of; returns 3 days before close; renewals
+7 days / 1 day; follow-ups, promises and read-later next morning. Quiet hours move a nudge to the
+quiet-end hour in the user's timezone.
 
-| Kind | Examples | Rule |
-| --- | --- | --- |
-| `event` | Interview, exam, trip, meeting | Nudge the day after the event, 10:00 local time |
-| `status` | Sick, stressed, grieving | Nudge 3 days after the note, 10:00 local time |
-| `promise` | "I told Mia I'd send her that link" | Nudge 1 day after the note, 10:00 local time |
-| `fact` | Likes sushi, has a dog, birthday | No nudge; a birthday gets a day-of nudge at 09:00 local time |
-| No event date | "Jake has something big coming up" | Default to 2 days after the note, 10:00 local time |
+`GET /api/cron/nudges` (header `Authorization: Bearer <CRON_SECRET>`) runs on a schedule. It:
 
-A "day" runs from midnight to midnight in the user's time zone. The browser stores that time zone in an `orbit_tz` cookie; the server uses it for Today's due list, nudge defaults and date labels. If the cookie is missing, Orbit uses UTC and refreshes once with the browser's zone.
+- finds nudges with `sent_at is null` and `fire_at <= now`
+- defers nudges that land in quiet hours
+- claims due rows atomically (`sent_at is null` guard), so retries never double-send
+- collapses all due nudges for a user into one digest push
+- reopens snoozed items whose reminder fires
+- adds one `Still open:` escalation for nudges unacted after 24 hours, then stops
 
-**Texted** marks the moment `done` and sets the person's `last_contacted_at`. **Snooze** moves the nudge to tomorrow at 09:00 local time. **Dismiss** marks it `dismissed`.
+Vercel Hobby cron runs once a day, so this project ships
+[`.github/workflows/reminders.yml`](.github/workflows/reminders.yml), which calls the job every
+5 minutes. Add a repository secret `CRON_SECRET` and a repository variable `MARGIN_URL`.
 
-## How reminders work
+## Planner
 
-Tap the **bell** in the header to turn daily reminders on for that browser. The first time, the browser asks for notification permission. Orbit then sends a test notification.
-
-- The subscription is stored in `push_subscriptions` with the browser's time zone.
-- The reminder job (`GET /api/cron/reminders`, protected by `CRON_SECRET`) runs every hour. For each user, it checks if it is at or after 9:00 in their time zone and if it already sent a reminder today (once per local day).
-- If at least one follow-up is due today, it sends one push per subscribed device, for example **One follow-up due** — *Ask Jake how the interview went*. With more items: **3 follow-ups due** — *Ask Jake how the interview went · +2 more*.
-- Tapping the notification opens `/today`. If nothing is due, no notification is sent.
-- Subscriptions that the browser dropped (404 or 410) are deleted. Signing out removes this browser's subscription.
-- The job uses `SUPABASE_SERVICE_ROLE_KEY` on the server only, and scopes every query by the subscription's user. It returns 401 without the right `CRON_SECRET`.
-- To test the job locally, run the app and call it with the header `Authorization: Bearer <CRON_SECRET>`. The push itself still goes to the real browser subscription.
-
-### Safari
-
-Safari uses the same standard Web Push API, so no extra code or Apple developer account is needed:
-
-- **macOS 13 (Ventura) or later**: works in Safari directly. macOS 11–12 need the older Apple push package, which Orbit does not use.
-- **iOS / iPadOS 16.4 or later**: push works only after the user adds Orbit to the Home Screen (**Share → Add to Home Screen**) and opens it from that icon. The web app manifest and `appleWebApp` metadata are included for this.
-- Notifications must be allowed in **Settings → Notifications → Orbit** on iPhone, or in Safari's website settings on Mac.
+Each item has an optional effort estimate (model-suggested or edited by you). "Suggest blocks" on
+`/plan` works backward from due dates, placing 45-minute sessions, or less, in evening windows
+around events and manual blocks, capped by the daily capacity in Settings. Blocks you mark, move
+or edit become `manual` and are not rescheduled. Export or subscribe with
+`/api/plan/ical` (session cookie or `?token=` personal API token).
 
 ## API routes
 
 | Route | Method | Job |
 | --- | --- | --- |
-| `/api/capture` | `POST` | Extract, match people, save note and moments |
-| `/api/capture` | `DELETE` | Undo a capture |
-| `/api/moments/[id]` | `PATCH` | `done`, `snooze` or `dismiss` |
-| `/api/people/[id]` | `PATCH` | Rename a person (rejects a duplicate first name and suggests merging) |
-| `/api/people/[id]/merge` | `POST` | Merge one person into another through `merge_people` |
+| `/api/capture` | `POST` | Extract items from text; proposes them for review |
+| `/api/items/[id]` | `PATCH` / `DELETE` | Edit fields, confirm, done, snooze, dismiss, reopen, delete |
+| `/api/people` | `POST` | Add a person |
+| `/api/people/[id]` | `PATCH` / `DELETE` | Rename, mark contacted, delete |
+| `/api/plan` | `POST` / `DELETE` | Suggest work blocks / clear generated blocks |
+| `/api/plan/blocks/[id]` | `PATCH` / `DELETE` | Mark done/skip, move, delete a block |
+| `/api/plan/ical` | `GET` | iCal feed of items and plan blocks |
+| `/api/profile` | `GET` / `PATCH` | Read or update settings |
+| `/api/sources` | `POST` / `DELETE` | Add or remove a Canvas/calendar feed |
+| `/api/sources/[id]/sync` | `POST` | Parse the iCal feed into proposed items |
+| `/api/tokens` | `POST` / `DELETE` | Create (shown once) or revoke an API token |
 | `/api/push/subscribe` | `POST` / `DELETE` | Save or remove a browser push subscription |
-| `/api/push/test` | `POST` | Send a test notification to the signed-in user |
-| `/api/cron/reminders` | `GET` | Hourly job: send daily reminders, remove stale subscriptions |
-
-All API routes check the session, check input, filter by `user_id`, and rely on RLS.
+| `/api/push/test` | `POST` | Send a test notification |
+| `/api/export` | `GET` | Download all your data as JSON |
+| `/api/account` | `DELETE` | Hard delete your account |
+| `/api/cron/nudges` | `GET` | Send due nudges (Bearer `CRON_SECRET`) |
 
 ## Scripts
 
@@ -213,62 +180,36 @@ npm run build      # production build
 
 ```text
 app/
-  layout.tsx              fonts, theme, metadata
-  login/page.tsx          logo, tagline, Google + magic link
-  auth/callback/route.ts  code exchange after sign-in
+  page.tsx                 landing page (public)
+  privacy/page.tsx         plain-language privacy page
+  login/page.tsx           Google + magic link
+  auth/callback/route.ts   code exchange
   (app)/
-    layout.tsx            auth guard + nav + time zone sync
-    today/page.tsx
-    people/page.tsx
-    people/[id]/page.tsx
-  api/
-    capture/route.ts      Gemini extraction + DB writes + undo
-    moments/[id]/route.ts done / snooze / dismiss
-    people/[id]/route.ts  rename
-    people/[id]/merge/route.ts
-    push/subscribe/route.ts   save or remove a push subscription
-    push/test/route.ts        test notification
-    cron/reminders/route.ts   hourly reminder job
-  manifest.ts             web app manifest for Home Screen install
-components/
-  CaptureBar.tsx  NudgeCard.tsx  PersonAvatar.tsx  PeopleDirectory.tsx
-  PushToggle.tsx  TodayView.tsx  PersonView.tsx  PersonDialogs.tsx  AppNav.tsx ...
+    layout.tsx             auth guard + shell (sidebar, bottom tabs, quick add)
+    today/ inbox/ items/ items/[id]/ week/ plan/ people/ sources/ settings/
+  api/                     capture, items, people, plan, sources, tokens, profile,
+                           push, export, account, cron/nudges
+  manifest.ts              web app manifest
+components/                AppShell, AppNav, QuickAdd, ItemCard, InboxList,
+                           ItemDetail, SettingsView, SourcesView, PeopleView,
+                           PlanActions, PushToggle, LoginForm, Logo, ui
 lib/
-  supabase/client.ts  supabase/server.ts  supabase/proxy.ts
-  extract.ts  dates.ts  queries.ts  names.ts  saved.ts  reminders.ts  push.ts
-public/sw.js              service worker for push notifications
-proxy.ts                  Next.js 16 session refresh + route guard
-.github/workflows/reminders.yml  hourly reminder trigger
+  llm/                     provider abstraction, prompt, Zod schema, extraction
+  supabase/                client, server, proxy helpers
+  dates.ts nudges.ts planner.ts dedupe.ts ical.ts canvas.ts
+  queries.ts session.ts items.ts api.ts format.ts types.ts constants.ts
 supabase/migrations/0001_init.sql
-supabase/migrations/0002_push.sql
+public/sw.js               push service worker
+proxy.ts                   session refresh + route protection
+.github/workflows/reminders.yml
 tests/
 ```
 
-## Troubleshooting
+## Privacy and security notes
 
-### The bell button is disabled or no test notification arrives
-
-- **Bell is greyed out:** `NEXT_PUBLIC_VAPID_PUBLIC_KEY` was missing when the app was built. Set it in Vercel, redeploy, and hard-refresh the page.
-- **“Check the server push keys” message:** `VAPID_PRIVATE_KEY` is missing or does not match the public key. Generate one pair with `npx web-push generate-vapid-keys` and use both halves.
-- **No notification on iPhone:** open Orbit from the Home Screen icon (not Safari), and allow notifications for Orbit in iOS Settings.
-- **Reminders never fire:** make sure the GitHub Actions workflow has the `CRON_SECRET` secret and `ORBIT_URL` variable, run it by hand, and check the run log. The reminder is sent only when a follow-up is due today and it is at or after 9:00 in your time zone.
-
-### Google sign-in on the deployed site says “could not connect to localhost:3000”
-
-Supabase sends users to its **Site URL** when the return URL is not in the Redirect URLs list. If Site URL is still `http://localhost:3000`, a deployed login tries to open your computer, not the deployed site. In Supabase **Authentication → URL Configuration**, set Site URL to your deployed address (for example `https://orbit.vercel.app`) and add `https://YOUR-VERCEL-DOMAIN/**` to Redirect URLs.
-
-### Google sign-in ends on `HTTP ERROR 431`
-
-431 means the browser sent request headers larger than the server allows. A Google session cookie can hold the full user profile and grow past that limit. Orbit sets `encode: 'tokens-only'` on all Supabase clients, so auth cookies hold only the access and refresh tokens.
-
-If you already hit 431, clear cookies for `http://localhost:3000` in your browser, then sign in again. Cookies are shared across all `localhost` ports, so old cookies from other local apps can add to the same limit. Remove stale `sb-*-auth-token*` cookies if the error returns.
-
-## Not in this cut
-
-- `/upcoming` (30-day view) — stretch item, left out on purpose
-- In-app microphone button — dictation works through the phone keyboard's built-in mic
-- Push or email reminders — nudges appear when you open Today
-- Rate limiting on `/api/capture` — add it before opening the app to untrusted users, since each note calls Gemini
-- Real-time sync between open tabs
-#   o r b i t  
- 
+- Capture only on click. No background page reading.
+- Store the minimum: items, source URL, title, and a short excerpt.
+- RLS on every table; one policy each (`user_id = auth.uid()`).
+- API tokens are stored hashed and shown once. Account delete requires typing `DELETE`.
+- Extracted text is sent to the model provider. Move to a paid, no-training tier before real users.
+- See `/privacy` for the plain-language version shown to users.
