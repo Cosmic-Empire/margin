@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Margin</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <span class="logo" aria-hidden="true"><span class="rule"></span><span class="dot"></span></span>
+      <span class="name">Margin</span>
+      <button id="setup-toggle" class="link" type="button">Settings</button>
+    </header>
+
+    <section id="setup" hidden>
+      <p class="muted">
+        Connect Margin with an API token. In Margin, open <strong>Sources</strong> and create a token.
+      </p>
+      <label for="url">Margin URL</label>
+      <input id="url" type="url" placeholder="https://your-app.vercel.app" autocomplete="off" />
+      <label for="token">API token</label>
+      <input id="token" type="password" placeholder="mrg_..." autocomplete="off" />
+      <div class="row">
+        <button id="save" class="primary" type="button">Save</button>
+        <button id="open-sources" class="secondary" type="button">Get a token</button>
+      </div>
+      <p id="setup-msg" class="status" role="status"></p>
+    </section>
+
+    <section id="main" hidden>
+      <p id="counts" class="counts" hidden></p>
+      <label for="text">Quick text</label>
+      <textarea id="text" rows="4" placeholder="Paste text from a page, email, or message..."></textarea>
+      <div class="row">
+        <button id="capture-page" class="primary" type="button">Capture this page</button>
+        <button id="capture-text" class="secondary" type="button">Capture text</button>
+      </div>
+      <p id="msg" class="status" role="status"></p>
+      <div id="results" class="results"></div>
+      <footer class="foot">
+        <a id="open-today" href="#" target="_blank" rel="noreferrer">Open Today</a>
+        <a id="open-inbox" href="#" target="_blank" rel="noreferrer">Inbox</a>
+      </footer>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

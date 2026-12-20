@@ -9,7 +9,7 @@ Margin tracks them, plans around them, and reminds you before they bite.
 
 Core loop: **capture → extract → confirm → track → nudge → plan.**
 
-## What is in this cut (section 4.1: Website, PWA)
+## What is in this cut (sections 4.1 and 4.2)
 
 - `/` landing page with one sentence and the two buttons: **Open app** and **Add to Chrome**
 - `/login` Google sign-in and magic link (Supabase Auth)
@@ -27,8 +27,31 @@ Core loop: **capture → extract → confirm → track → nudge → plan.**
 - Web push nudges with quiet hours, digest collapse, and one escalation
 - Black-and-white design system, Geist Sans and Geist Mono, light and dark themes
 
-Not yet in this cut: browser extension (4.2), Tauri desktop (4.3), native mobile, server-side email
-intake, and Gmail OAuth. The forwarding address is shown on `/sources` for the later step.
+### Browser extension (section 4.2)
+
+The extension lives in [`extension/`](extension/README.md) as a Manifest V3 Chrome/Edge extension
+(load unpacked; no build step). The public `/extension` page explains how to install it and links
+to `public/margin-extension.zip`. After you change files in `extension/`, rebuild the zip:
+
+```powershell
+Compress-Archive -Path 'extension\*' -DestinationPath 'public\margin-extension.zip' -Force
+```
+
+It has:
+
+- Toolbar popup: quick text box, **Capture this page**, **Capture text**, and inline proposed items
+  with **Confirm** and **Edit in Margin**
+- Keyboard shortcut `Alt+Shift+M` to open the popup (editable in Chrome)
+- Context menu **Add to Margin** for selected text
+- Side panel with the review queue and Today list
+- Badge with the count of items due today plus items awaiting review
+- Site adapters for Gmail, Outlook web, Canvas, Google Classroom, and order confirmations, with a
+  generic main-text fallback
+- Token auth with a Margin API token, and no blanket host permissions (`activeTab`, `scripting`,
+  `storage`, `contextMenus`, `sidePanel`, `notifications`)
+
+Not yet in this cut: Tauri desktop (4.3), native mobile, server-side email intake, and Gmail OAuth.
+The forwarding address is shown on `/sources` for the later step.
 
 ## Stack
 
@@ -82,7 +105,7 @@ Copy `.env.example` to `.env.local` and fill it in:
 | `GEMINI_API_KEY` | Yes | Server only. Create one at [Google AI Studio](https://aistudio.google.com/apikey) |
 | `GEMINI_MODEL` | No | Defaults to `gemini-3.5-flash-lite` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | For push | Web Push public key |
-| `VAPID_PRIVATE_KEY` | For push | Web Push private key |
+| `VAPID_PRIVATE_KEY` | For push | Web Push private key. Must pair with the public key above. Changing either key needs a new build and a fresh browser subscription |
 | `CRON_SECRET` | For nudges | Bearer secret for the nudge job |
 | `SUPABASE_SERVICE_ROLE_KEY` | For nudges, API tokens, delete account | Server only |
 | `FORWARDING_DOMAIN` | No | Domain shown in the forwarding address |
@@ -113,6 +136,8 @@ anything with a deadline, like a Canvas announcement or an order confirmation.
 3. The model returns JSON, validated with Zod. Invalid JSON fails closed: no items, no guesses.
 4. Each item gets a confidence score. Below 0.7 it stays `proposed` with a `Check` tag.
 5. The same item from the same page merges through `dedupe_key` (`user_id`, `dedupe_key` unique).
+   A loose title match also merges open items the model worded differently, such as "Return lab
+   coat" and "Return lab coat to bookstore".
 6. Items wait in `/inbox` as `proposed`. Confirm opens the item and schedules nudges.
 
 Edits are stored in `corrections`, which feed back into future prompts.
@@ -160,6 +185,7 @@ or edit become `manual` and are not rescheduled. Export or subscribe with
 | `/api/sources` | `POST` / `DELETE` | Add or remove a Canvas/calendar feed |
 | `/api/sources/[id]/sync` | `POST` | Parse the iCal feed into proposed items |
 | `/api/tokens` | `POST` / `DELETE` | Create (shown once) or revoke an API token |
+| `/api/extension/state` | `GET` | Counts and short lists for the extension badge, popup, and side panel |
 | `/api/push/subscribe` | `POST` / `DELETE` | Save or remove a browser push subscription |
 | `/api/push/test` | `POST` | Send a test notification |
 | `/api/export` | `GET` | Download all your data as JSON |
@@ -181,6 +207,7 @@ npm run build      # production build
 ```text
 app/
   page.tsx                 landing page (public)
+  extension/page.tsx       extension install steps and download (public)
   privacy/page.tsx         plain-language privacy page
   login/page.tsx           Google + magic link
   auth/callback/route.ts   code exchange
@@ -199,7 +226,9 @@ lib/
   dates.ts nudges.ts planner.ts dedupe.ts ical.ts canvas.ts
   queries.ts session.ts items.ts api.ts format.ts types.ts constants.ts
 supabase/migrations/0001_init.sql
+extension/                 Manifest V3 Chrome/Edge extension (popup, side panel, background, adapters)
 public/sw.js               push service worker
+public/icon-*.png          PWA and notification icons
 proxy.ts                   session refresh + route protection
 .github/workflows/reminders.yml
 tests/

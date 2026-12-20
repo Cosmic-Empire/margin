@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Margin</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body class="panel">
+    <header class="head">
+      <span class="logo" aria-hidden="true"><span class="rule"></span><span class="dot"></span></span>
+      <span class="name">Margin</span>
+      <button id="refresh" class="link" type="button">Refresh</button>
+    </header>
+
+    <section>
+      <p id="msg" class="status" role="status"></p>
+      <h2 class="section-title">Needs review</h2>
+      <div id="review" class="results"></div>
+      <h2 class="section-title">Due today</h2>
+      <div id="today" class="results"></div>
+      <footer class="foot">
+        <a id="open-today" href="#" target="_blank" rel="noreferrer">Open Today</a>
+        <a id="open-inbox" href="#" target="_blank" rel="noreferrer">Inbox</a>
+        <a id="open-settings" href="#" target="_blank" rel="noreferrer">Settings</a>
+      </footer>
+    </section>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

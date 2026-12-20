@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { jsonError, isRecord, resolveCaptureUser } from '@/lib/api';
 import { MAX_EXCERPT_LENGTH, MAX_TEXT_LENGTH } from '@/lib/constants';
 import { clampText, isValidTimeZone } from '@/lib/dates';
-import { dedupeKey } from '@/lib/dedupe';
+import { dedupeKey, isLikelyDuplicate } from '@/lib/dedupe';
 import { extractItems } from '@/lib/llm/extract';
 import { LlmError } from '@/lib/llm/provider';
 import { normalizeNameKey } from '@/lib/names';
@@ -147,15 +147,47 @@ export async function POST(request: Request) {
     if (key && !peopleByKey.has(key)) peopleByKey.set(key, person.id);
   }
 
+  const { data: openItems } = await supabase
+    .from('items')
+    .select('title, kind, due_at')
+    .eq('user_id', userId)
+    .in('status', ['proposed', 'open', 'snoozed'])
+    .returns<{ title: string; kind: string; due_at: string | null }[]>();
+  const knownItems = (openItems ?? []).map((row) => ({
+    title: row.title,
+    kind: row.kind,
+    dueAt: row.due_at,
+  }));
+
   const createdIds: string[] = [];
   const skippedKeys: string[] = [];
 
   for (const item of extracted.items) {
+    const key = dedupeKey({
+      title: item.title,
+      kind: item.kind,
+      dueAt: item.dueAt,
+      sourceUrl: url,
+    });
+
+    // The model can word the same obligation in different ways between captures.
+    const duplicate = knownItems.some((existing) =>
+      isLikelyDuplicate(existing, {
+        title: item.title,
+        kind: item.kind,
+        dueAt: item.dueAt,
+      }),
+    );
+    if (duplicate) {
+      skippedKeys.push(key);
+      continue;
+    }
+
     let personId: string | null = null;
     if (item.personName) {
-      const key = normalizeNameKey(item.personName);
-      if (key) {
-        const existing = peopleByKey.get(key);
+      const personKey = normalizeNameKey(item.personName);
+      if (personKey) {
+        const existing = peopleByKey.get(personKey);
         if (existing) {
           personId = existing;
         } else {
@@ -166,18 +198,11 @@ export async function POST(request: Request) {
             .single();
           if (created) {
             personId = (created as { id: string }).id;
-            peopleByKey.set(key, personId);
+            peopleByKey.set(personKey, personId);
           }
         }
       }
     }
-
-    const key = dedupeKey({
-      title: item.title,
-      kind: item.kind,
-      dueAt: item.dueAt,
-      sourceUrl: url,
-    });
 
     const row = {
       user_id: userId,
@@ -208,6 +233,7 @@ export async function POST(request: Request) {
     }
     if (inserted && inserted.length > 0) {
       createdIds.push((inserted[0] as { id: string }).id);
+      knownItems.push({ title: item.title, kind: item.kind, dueAt: item.dueAt });
     } else {
       skippedKeys.push(key);
     }
@@ -228,4 +254,8 @@ export async function POST(request: Request) {
     },
     { status: 201 },
   );
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204 });
 }

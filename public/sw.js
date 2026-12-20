@@ -1,4 +1,15 @@
 /* Margin service worker: shows push nudges and opens the item on click. */
+const ICON = '/icon-192.png';
+const BADGE = '/badge-72.png';
+
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -8,16 +19,29 @@ self.addEventListener('push', (event) => {
   }
 
   const title = typeof data.title === 'string' && data.title ? data.title : 'Margin';
+  const body =
+    typeof data.body === 'string' && data.body ? data.body : 'You have something due.';
+  const tag = typeof data.tag === 'string' && data.tag ? data.tag : 'margin-nudge';
+  const url = typeof data.url === 'string' && data.url ? data.url : '/today';
+
   const options = {
-    body:
-      typeof data.body === 'string' && data.body ? data.body : 'You have something due.',
-    icon: '/icon.svg',
-    badge: '/icon.svg',
-    tag: typeof data.tag === 'string' && data.tag ? data.tag : 'margin-nudge',
-    data: { url: typeof data.url === 'string' && data.url ? data.url : '/today' },
+    body,
+    icon: ICON,
+    badge: BADGE,
+    tag,
+    data: { url },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    (async () => {
+      try {
+        await self.registration.showNotification(title, options);
+      } catch {
+        // Some systems reject icons; always show the notification without them.
+        await self.registration.showNotification(title, { body, tag, data: { url } });
+      }
+    })(),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

@@ -279,8 +279,10 @@ export function SourcesView({
       <section className="rounded-card border border-line p-4">
         <h2 className="text-sm font-semibold">API tokens</h2>
         <p className="mt-1 text-sm text-muted">
-          Use a token with <code className="font-mono text-xs">POST /api/capture</code> or the iCal feed
-          at <code className="font-mono text-xs">/api/plan/ical?token=…</code> from a Shortcut, script, or app.
+          Use a token with <code className="font-mono text-xs">POST /api/capture</code>, the browser
+          extension setup, or the iCal feed at
+          <code className="font-mono text-xs">/api/plan/ical?token=…</code> from a Shortcut, script, or
+          app.
         </p>
         <form onSubmit={createToken} className="mt-3 flex flex-wrap items-end gap-2">
           <div className="min-w-[12rem] flex-1">

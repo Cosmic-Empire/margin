@@ -187,12 +187,11 @@ export async function listItems(
 export async function getItem(
   supabase: Db,
   id: string,
+  userId?: string,
 ): Promise<Item | null> {
-  const { data, error } = await supabase
-    .from('items')
-    .select(ITEM_COLUMNS)
-    .eq('id', id)
-    .maybeSingle();
+  let query = supabase.from('items').select(ITEM_COLUMNS).eq('id', id);
+  if (userId) query = query.eq('user_id', userId);
+  const { data, error } = await query.maybeSingle();
   if (error) throw new Error(`Could not load item: ${error.message}`);
   return data ? mapItem(data as ItemRow) : null;
 }

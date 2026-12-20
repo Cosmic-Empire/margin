@@ -25,6 +25,7 @@ export function QuickAdd({ open, onClose }: QuickAddProps) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CaptureResult | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const submittingRef = useRef(false);
 
   const close = useCallback(() => {
     setResult(null);
@@ -47,7 +48,8 @@ export function QuickAdd({ open, onClose }: QuickAddProps) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || submittingRef.current) return;
+    submittingRef.current = true;
     const clean = text.trim();
     if (!clean) {
       setError('Add some text first.');
@@ -84,6 +86,7 @@ export function QuickAdd({ open, onClose }: QuickAddProps) {
     } catch {
       setError('Could not reach the server. Check your connection and try again.');
     } finally {
+      submittingRef.current = false;
       setPending(false);
     }
   }

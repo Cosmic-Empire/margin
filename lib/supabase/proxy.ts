@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { getSupabaseEnv, hasSupabaseEnv } from '@/lib/env';
 
-export const PUBLIC_PATHS = ['/', '/privacy', '/login'];
+export const PUBLIC_PATHS = ['/', '/privacy', '/login', '/extension'];
 const PROTECTED_PREFIXES = [
   '/today',
   '/inbox',

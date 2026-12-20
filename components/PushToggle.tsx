@@ -18,9 +18,26 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+function deviceLabel(): string {
+  return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Phone' : 'Computer';
+}
+
+/** Registers the service worker and picks up a new copy right away. */
 async function getActiveRegistration(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register('/sw.js');
+  const registration = await navigator.serviceWorker.register('/sw.js', {
+    updateViaCache: 'none',
+  });
+  await registration.update().catch(() => {});
   return navigator.serviceWorker.ready;
+}
+
+async function saveSubscription(subscription: PushSubscription): Promise<boolean> {
+  const response = await fetch('/api/push/subscribe', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ subscription: subscription.toJSON(), deviceLabel: deviceLabel() }),
+  }).catch(() => null);
+  return Boolean(response && response.ok);
 }
 
 export function PushToggle() {
@@ -33,7 +50,7 @@ export function PushToggle() {
   const showMessage = useCallback((text: string) => {
     setMessage(text);
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setMessage(null), 6000);
+    timerRef.current = setTimeout(() => setMessage(null), 8000);
   }, []);
 
   useEffect(() => {
@@ -45,9 +62,20 @@ export function PushToggle() {
         return;
       }
       try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        const subscription = registration ? await registration.pushManager.getSubscription() : null;
-        if (!cancelled) setState(subscription ? 'on' : 'off');
+        // Register on every visit so a new service worker replaces an old one.
+        const registration = await navigator.serviceWorker
+          .register('/sw.js', { updateViaCache: 'none' })
+          .catch(() => navigator.serviceWorker.getRegistration());
+        if (registration) await registration.update().catch(() => {});
+        const ready = await navigator.serviceWorker.ready;
+        const subscription = await ready.pushManager.getSubscription();
+        if (subscription) {
+          // Keep the server copy fresh so the endpoint and keys match this browser.
+          const saved = await saveSubscription(subscription);
+          if (!cancelled) setState(saved ? 'on' : 'off');
+        } else if (!cancelled) {
+          setState('off');
+        }
       } catch {
         if (!cancelled) setState('unsupported');
       }
@@ -80,15 +108,8 @@ export function PushToggle() {
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       });
-      const response = await fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          subscription: subscription.toJSON(),
-          deviceLabel: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Phone' : 'Computer',
-        }),
-      });
-      if (!response.ok) {
+      const saved = await saveSubscription(subscription);
+      if (!saved) {
         await subscription.unsubscribe().catch(() => {});
         setState('off');
         showMessage('Could not turn on notifications. Please try again.');
@@ -122,6 +143,25 @@ export function PushToggle() {
       setState('on');
       showMessage('Could not turn off notifications. Please try again.');
     }
+  }
+
+  async function sendTest() {
+    const response = await fetch('/api/push/test', { method: 'POST' }).catch(() => null);
+    if (!response) {
+      showMessage('Could not reach the server. Check your connection.');
+      return;
+    }
+    const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+    if (response.ok) {
+      showMessage(
+        'Test sent. If no notification shows, check browser and system notification settings for this site.',
+      );
+      return;
+    }
+    showMessage(
+      payload?.error ??
+        `Test failed (HTTP ${response.status}). Check the server push keys.`,
+    );
   }
 
   if (state === 'unsupported') {
@@ -159,14 +199,7 @@ export function PushToggle() {
         {enabled && (
           <button
             type="button"
-            onClick={async () => {
-              const response = await fetch('/api/push/test', { method: 'POST' }).catch(() => null);
-              showMessage(
-                response && response.ok
-                  ? 'Test notification sent.'
-                  : 'Test failed. Check the server push keys.',
-              );
-            }}
+            onClick={sendTest}
             className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline"
           >
             Send test

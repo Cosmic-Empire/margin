@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { isRecord, jsonError, requireUser } from '@/lib/api';
+import { isRecord, jsonError, requireUser, resolveCaptureUser } from '@/lib/api';
 import { ITEM_KINDS, MAX_TITLE_LENGTH } from '@/lib/constants';
 import { snoozeUntil } from '@/lib/nudges';
 import { closePendingNudges, syncNudges } from '@/lib/items';
@@ -29,9 +29,10 @@ function stringOrNull(value: unknown, max: number): string | null | undefined {
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
-  const auth = await requireUser();
+  const auth = await resolveCaptureUser(request);
   if (auth.error) return auth.error;
-  const { supabase, user } = auth;
+  const { supabase, userId } = auth;
+  const user = { id: userId };
   const { id } = await context.params;
   if (!UUID_RE.test(id)) return jsonError('That item was not found.', 404);
 
@@ -43,7 +44,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
   if (!isRecord(body)) return jsonError('That request was not valid.', 400);
 
-  const existing = await getItem(supabase, id);
+  const existing = await getItem(supabase, id, userId);
   if (!existing) return jsonError('That item was not found.', 404);
 
   const profile = await getProfile(supabase, user);
@@ -252,6 +253,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
 
   return jsonError('Unknown action.', 400);
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204 });
 }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
