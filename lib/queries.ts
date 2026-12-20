@@ -114,17 +114,24 @@ export async function getDueNudges(
   supabase: Db,
   now: Date,
   timezone: string,
+  userId?: string,
 ): Promise<NudgeItem[]> {
   const dueBefore = endOfDayInTimeZone(now, timezone).toISOString();
 
-  const { data, error } = await supabase
+  let query = supabase
     .from('moments')
     .select(NUDGE_SELECT)
     .eq('status', 'open')
     .not('nudge_at', 'is', null)
     .lte('nudge_at', dueBefore)
-    .order('nudge_at', { ascending: true })
-    .returns<RawNudgeRow[]>();
+    .order('nudge_at', { ascending: true });
+
+  // The reminder job uses the service role key, so it scopes by user here.
+  if (userId) {
+    query = query.eq('user_id', userId);
+  }
+
+  const { data, error } = await query.returns<RawNudgeRow[]>();
 
   if (error) {
     throw new Error(`Could not load follow-ups: ${error.message}`);

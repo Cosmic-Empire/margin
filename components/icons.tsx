@@ -38,6 +38,26 @@ export function SunIcon({ className }: IconProps) {
   );
 }
 
+export function BellIcon({ className }: IconProps) {
+  return (
+    <IconBase className={className}>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </IconBase>
+  );
+}
+
+export function BellOffIcon({ className }: IconProps) {
+  return (
+    <IconBase className={className}>
+      <path d="M8.7 3A6 6 0 0 1 18 8c0 4.2 1.4 6.7 2.3 8" />
+      <path d="M17 17H3s3-2 3-9c0-.8.1-1.5.3-2.2" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+      <path d="m2 2 20 20" />
+    </IconBase>
+  );
+}
+
 export function UsersIcon({ className }: IconProps) {
   return (
     <IconBase className={className}>
@@ -120,6 +140,7 @@ export function SignOutIcon({ className }: IconProps) {
     </IconBase>
   );
 }
+
 
 export function PencilIcon({ className }: IconProps) {
   return (

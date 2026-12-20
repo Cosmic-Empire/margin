@@ -1,0 +1,17 @@
+name: Orbit reminders
+
+on:
+  schedule:
+    # Every hour. GitHub can delay scheduled runs by a few minutes.
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the reminder endpoint
+        run: |
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ vars.ORBIT_URL }}/api/cron/reminders"

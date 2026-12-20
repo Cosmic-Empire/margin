@@ -22,6 +22,11 @@ export const metadata: Metadata = {
   },
   description: 'Remember the people who matter.',
   applicationName: 'Orbit',
+  appleWebApp: {
+    capable: true,
+    title: 'Orbit',
+    statusBarStyle: 'default',
+  },
 };
 
 export const viewport: Viewport = {

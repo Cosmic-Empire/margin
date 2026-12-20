@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { createClient } from '@/lib/supabase/client';
 import { Logo } from './Logo';
+import { PushToggle } from './PushToggle';
 import { SignOutIcon, Spinner, SunIcon, UsersIcon } from './icons';
 
 function useSignOut() {
@@ -15,6 +16,27 @@ function useSignOut() {
   async function signOut() {
     if (pending) return;
     setPending(true);
+
+    try {
+      // Remove this browser's reminder subscription so the next account on
+      // this device does not receive the previous user's nudges.
+      if ('serviceWorker' in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = registration
+          ? await registration.pushManager.getSubscription()
+          : null;
+        if (subscription) {
+          await fetch('/api/push/subscribe', {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ endpoint: subscription.endpoint }),
+          }).catch(() => {});
+          await subscription.unsubscribe().catch(() => {});
+        }
+      }
+    } catch {
+      // Sign out even if push cleanup fails.
+    }
 
     try {
       const supabase = createClient();
@@ -88,6 +110,7 @@ export function AppHeader({ email }: { email: string | null }) {
               {email}
             </span>
           )}
+          <PushToggle />
           <button
             type="button"
             onClick={signOut}
